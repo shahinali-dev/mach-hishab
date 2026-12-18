@@ -24,9 +24,21 @@ jobs:
         run: |
           flutter create --platforms=android --project-name mach_hishab --org com.personal app
           cp main.dart app/lib/main.dart
+          mkdir -p app/assets
+          cp icon.png icon_foreground.png app/assets/
           cd app
           flutter pub add shared_preferences
-          sed -i 's/android:label="[^"]*"/android:label="Mach Hishab"/' android/app/src/main/AndroidManifest.xml
+          flutter pub add --dev flutter_launcher_icons
+          cat > flutter_launcher_icons.yaml <<'EOF'
+          flutter_launcher_icons:
+            android: true
+            ios: false
+            image_path: "assets/icon.png"
+            adaptive_icon_background: "#00796B"
+            adaptive_icon_foreground: "assets/icon_foreground.png"
+          EOF
+          dart run flutter_launcher_icons
+          sed -i 's/android:label="[^"]*"/android:label="মাছ খাতা"/' android/app/src/main/AndroidManifest.xml
 
       - name: Build release APK
         run: |
@@ -35,5 +47,5 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: mach-hishab-apk
+          name: mach-khata-apk
           path: app/build/app/outputs/flutter-apk/app-release.apk
