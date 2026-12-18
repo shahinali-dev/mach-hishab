@@ -1,0 +1,39 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Create Flutter project and use my main.dart
+        run: |
+          flutter create --platforms=android --project-name mach_hishab --org com.personal app
+          cp main.dart app/lib/main.dart
+          cd app
+          flutter pub add shared_preferences
+          sed -i 's/android:label="[^"]*"/android:label="Mach Hishab"/' android/app/src/main/AndroidManifest.xml
+
+      - name: Build release APK
+        run: |
+          cd app
+          flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mach-hishab-apk
+          path: app/build/app/outputs/flutter-apk/app-release.apk
