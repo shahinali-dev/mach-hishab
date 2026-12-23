@@ -92,15 +92,42 @@ Totals sumFish(Iterable<Fish> l) {
   return t;
 }
 
+class Expense {
+  String id, reason, who, date; // date = dateKey
+  double amount;
+  Expense(
+      {required this.id,
+      required this.reason,
+      required this.who,
+      required this.date,
+      required this.amount});
+  Map<String, dynamic> toJson() =>
+      {'i': id, 'r': reason, 'w': who, 'd': date, 'a': amount};
+  factory Expense.fromJson(Map<String, dynamic> j) => Expense(
+      id: j['i'] as String,
+      reason: j['r'] as String,
+      who: j['w'] as String,
+      date: j['d'] as String,
+      amount: (j['a'] as num).toDouble());
+}
+
 class Pond {
   String id;
   String name;
   Map<String, List<Fish>> sales; // dateKey -> fishes
   Map<String, List<Fish>> buys;
+  List<Expense> expenses;
   Pond(this.id, this.name,
-      {Map<String, List<Fish>>? sales, Map<String, List<Fish>>? buys})
+      {Map<String, List<Fish>>? sales,
+      Map<String, List<Fish>>? buys,
+      List<Expense>? expenses})
       : sales = sales ?? {},
-        buys = buys ?? {};
+        buys = buys ?? {},
+        expenses = expenses ?? [];
+
+  double expenseWhere([bool Function(String dateKey)? where]) => expenses
+      .where((e) => where == null || where(e.date))
+      .fold(0.0, (s, e) => s + e.amount);
 
   Map<String, List<Fish>> bucket(Kind k) => k == Kind.sale ? sales : buys;
 
@@ -121,6 +148,7 @@ class Pond {
         'n': name,
         's': _daysJson(sales),
         'b': _daysJson(buys),
+        'x': expenses.map((e) => e.toJson()).toList(),
       };
 
   static Map<String, dynamic> _daysJson(Map<String, List<Fish>> m) =>
@@ -141,6 +169,9 @@ class Pond {
         j['n'] as String,
         sales: _daysFrom(j['s'] ?? {}),
         buys: _daysFrom(j['b'] ?? {}),
+        expenses: ((j['x'] ?? []) as List)
+            .map((e) => Expense.fromJson(Map<String, dynamic>.from(e)))
+            .toList(),
       );
 }
 
@@ -567,11 +598,12 @@ class _HomePageState extends State<HomePage> {
     final ponds = Store.ponds;
     final today = dateKey(DateTime.now());
     final month = today.substring(0, 7);
-    double todaySale = 0, monthSale = 0, monthBuy = 0;
+    double todaySale = 0, monthSale = 0, monthBuy = 0, monthExp = 0;
     for (final p in ponds) {
       todaySale += p.totalFor(Kind.sale, where: (k) => k == today).tk;
       monthSale += p.totalFor(Kind.sale, where: (k) => k.startsWith(month)).tk;
       monthBuy += p.totalFor(Kind.buy, where: (k) => k.startsWith(month)).tk;
+      monthExp += p.expenseWhere((k) => k.startsWith(month));
     }
 
     return Scaffold(
@@ -628,10 +660,14 @@ class _HomePageState extends State<HomePage> {
                       const SizedBox(height: 14),
                       const Divider(color: Colors.white24, height: 1),
                       const SizedBox(height: 12),
+                      const Text('এ মাসের হিসাব',
+                          style: TextStyle(color: Colors.white70, fontSize: 12)),
+                      const SizedBox(height: 6),
                       Row(children: [
-                        mini('এ মাসের বিক্রি', monthSale),
-                        mini('এ মাসের কেনা', monthBuy),
-                        mini('বিক্রি − কেনা', monthSale - monthBuy),
+                        mini('বিক্রি', monthSale),
+                        mini('কেনা', monthBuy),
+                        mini('খরচ', monthExp),
+                        mini('লাভ', monthSale - monthBuy - monthExp),
                       ]),
                     ],
                   ),
@@ -657,6 +693,7 @@ class _HomePageState extends State<HomePage> {
     final tSale = p.totalFor(Kind.sale, where: (k) => k == today).tk;
     final mSale = p.totalFor(Kind.sale, where: (k) => k.startsWith(month)).tk;
     final mBuy = p.totalFor(Kind.buy, where: (k) => k.startsWith(month)).tk;
+    final mExp = p.expenseWhere((k) => k.startsWith(month));
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: InkWell(
@@ -686,7 +723,8 @@ class _HomePageState extends State<HomePage> {
                     const SizedBox(height: 4),
                     Text('আজ বিক্রি: ${money(tSale)}',
                         style: TextStyle(color: Colors.grey.shade700)),
-                    Text('এ মাস: বিক্রি ${money(mSale)} • কেনা ${money(mBuy)}',
+                    Text(
+                        'এ মাস: বিক্রি ${money(mSale)} • কেনা ${money(mBuy)} • খরচ ${money(mExp)}',
                         style: TextStyle(
                             color: Colors.grey.shade600, fontSize: 12)),
                   ],
@@ -772,6 +810,54 @@ class _PondPageState extends State<PondPage> {
     );
   }
 
+  Widget expenseCard() {
+    final today = dateKey(DateTime.now());
+    final month = today.substring(0, 7);
+    final c = Colors.red.shade700;
+    final people = p.expenses.map((e) => e.who).toSet().length;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () async {
+          await Navigator.push(context,
+              MaterialPageRoute(builder: (_) => ExpensePage(pond: p)));
+          setState(() {});
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                CircleAvatar(
+                    backgroundColor: c.withOpacity(0.12),
+                    child: Icon(Icons.receipt_long_rounded, color: c)),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Text('খরচের হিসাব',
+                      style:
+                          TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                ),
+                const Icon(Icons.chevron_right),
+              ]),
+              const SizedBox(height: 14),
+              Row(children: [
+                _stat('আজ', money(p.expenseWhere((d) => d == today)), c),
+                _stat('এ মাস',
+                    money(p.expenseWhere((d) => d.startsWith(month))), c),
+                _stat('মোট', money(p.expenseWhere()), c),
+              ]),
+              const SizedBox(height: 6),
+              Text('${p.expenses.length} টি খরচ • $people জন খরচকারী',
+                  style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _stat(String l, String v, Color c) => Expanded(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -791,6 +877,7 @@ class _PondPageState extends State<PondPage> {
   Widget build(BuildContext context) {
     final sale = p.totalFor(Kind.sale);
     final buy = p.totalFor(Kind.buy);
+    final exp = p.expenseWhere();
     return Scaffold(
       appBar: AppBar(title: Text(p.name)),
       body: ListView(
@@ -798,6 +885,7 @@ class _PondPageState extends State<PondPage> {
         children: [
           moduleCard(Kind.sale),
           moduleCard(Kind.buy),
+          expenseCard(),
           Card(
             color: Colors.teal.shade50,
             child: Padding(
@@ -809,9 +897,10 @@ class _PondPageState extends State<PondPage> {
                       style: TextStyle(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
                   SumRow('মোট বিক্রি', money(sale.tk)),
-                  SumRow('মোট কেনা/সেট খরচ', money(buy.tk)),
+                  SumRow('মোট কেনা/সেট', money(buy.tk)),
+                  SumRow('মোট অন্যান্য খরচ', money(exp)),
                   const Divider(),
-                  SumRow('বিক্রি − কেনা', money(sale.tk - buy.tk),
+                  SumRow('বিক্রি − (কেনা + খরচ)', money(sale.tk - buy.tk - exp),
                       bold: true, big: true),
                 ],
               ),
@@ -1434,6 +1523,416 @@ class _FishPageState extends State<FishPage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------------ Expense page
+const List<String> kExpenseReasons = [
+  'মাছের খাবার', 'ওষুধ', 'শ্রমিক / মজুরি', 'তেল / ডিজেল', 'বিদ্যুৎ',
+  'জাল / সরঞ্জাম', 'পোনা', 'চুন / সার', 'অন্যান্য',
+];
+
+class ExpensePage extends StatefulWidget {
+  final Pond pond;
+  const ExpensePage({super.key, required this.pond});
+  @override
+  State<ExpensePage> createState() => _ExpensePageState();
+}
+
+class _ExpensePageState extends State<ExpensePage> {
+  Pond get p => widget.pond;
+
+  List<String> whoNames() {
+    final s = <String>{};
+    for (final pd in Store.ponds) {
+      for (final e in pd.expenses) {
+        s.add(e.who);
+      }
+    }
+    return s.toList();
+  }
+
+  List<String> reasonSuggest() {
+    final s = <String>{};
+    for (final pd in Store.ponds) {
+      for (final e in pd.expenses) {
+        s.add(e.reason);
+      }
+    }
+    s.addAll(kExpenseReasons);
+    return s.take(14).toList();
+  }
+
+  Future<void> openForm([Expense? old]) async {
+    final reasonC = TextEditingController(text: old?.reason ?? '');
+    final amountC =
+        TextEditingController(text: old == null ? '' : numTxt(old.amount));
+    final whoC = TextEditingController(text: old?.who ?? '');
+    DateTime date = old == null ? DateTime.now() : parseKey(old.date);
+    final names = whoNames();
+    final reasons = reasonSuggest();
+    String? err;
+
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => Padding(
+          padding: EdgeInsets.fromLTRB(
+              16, 0, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(old == null ? 'নতুন খরচ' : 'খরচ এডিট',
+                    style: const TextStyle(
+                        fontSize: 20, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: reasonC,
+                  autofocus: old == null,
+                  decoration: const InputDecoration(
+                      labelText: 'কী কারণে / কী বিষয়ে খরচ',
+                      border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 6),
+                Wrap(spacing: 6, children: [
+                  for (final r in reasons)
+                    ActionChip(
+                        label: Text(r), onPressed: () => reasonC.text = r),
+                ]),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: amountC,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                      labelText: 'কত টাকা',
+                      prefixText: '৳ ',
+                      border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final d = await showDatePicker(
+                        context: ctx,
+                        initialDate: date,
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime(2100));
+                    if (d != null) setS(() => date = d);
+                  },
+                  icon: const Icon(Icons.calendar_today, size: 18),
+                  label: Text('তারিখ: ${dayLabel(dateKey(date))}'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: whoC,
+                  decoration: const InputDecoration(
+                      labelText: 'কে খরচ করেছেন (নাম)',
+                      border: OutlineInputBorder()),
+                ),
+                if (names.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Wrap(spacing: 6, children: [
+                    for (final n in names)
+                      ActionChip(
+                          avatar: const Icon(Icons.person_outline, size: 16),
+                          label: Text(n),
+                          onPressed: () => whoC.text = n),
+                  ]),
+                ],
+                if (err != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Text(err!,
+                        style: const TextStyle(color: Colors.red)),
+                  ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () {
+                      final a = parseNum(amountC.text);
+                      if (reasonC.text.trim().isEmpty) {
+                        setS(() => err = 'কারণ / বিষয় লিখুন');
+                        return;
+                      }
+                      if (a == null || a <= 0) {
+                        setS(() => err = 'টাকার পরিমাণ সঠিকভাবে লিখুন');
+                        return;
+                      }
+                      if (whoC.text.trim().isEmpty) {
+                        setS(() => err = 'কে খরচ করেছেন তার নাম লিখুন');
+                        return;
+                      }
+                      Navigator.pop(ctx, true);
+                    },
+                    child: const Text('সেভ করুন'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (saved == true && mounted) {
+      final amt = parseNum(amountC.text) ?? 0;
+      setState(() {
+        if (old == null) {
+          p.expenses.add(Expense(
+              id: _newId(),
+              reason: reasonC.text.trim(),
+              who: whoC.text.trim(),
+              date: dateKey(date),
+              amount: amt));
+        } else {
+          old.reason = reasonC.text.trim();
+          old.who = whoC.text.trim();
+          old.date = dateKey(date);
+          old.amount = amt;
+        }
+      });
+      await Store.save();
+    }
+  }
+
+  void del(Expense e) {
+    final i = p.expenses.indexOf(e);
+    setState(() => p.expenses.remove(e));
+    Store.save();
+    showUndo(context, '"${e.reason}" খরচ মোছা হয়েছে', () {
+      if (!mounted) return;
+      setState(() => p.expenses.insert(i.clamp(0, p.expenses.length), e));
+      Store.save();
+    });
+  }
+
+  double _sum(Iterable<Expense> l) => l.fold(0.0, (s, e) => s + e.amount);
+
+  Widget _expenseCard(Expense e) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 6),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(e.reason,
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 2),
+                  Row(children: [
+                    Icon(Icons.person_outline,
+                        size: 14, color: Colors.grey.shade600),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(e.who,
+                          style: TextStyle(
+                              color: Colors.grey.shade700, fontSize: 13)),
+                    ),
+                  ]),
+                ],
+              ),
+            ),
+            Text(money(e.amount),
+                style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                    color: Colors.red.shade700)),
+            IconButton(
+                tooltip: 'এডিট',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.edit_outlined, size: 20),
+                onPressed: () => openForm(e)),
+            IconButton(
+                tooltip: 'মুছুন',
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.delete_outline,
+                    size: 20, color: Colors.red.shade400),
+                onPressed: () => del(e)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _listTab(List<Expense> list, double total) {
+    final month = dateKey(DateTime.now()).substring(0, 7);
+    final mTotal = p.expenseWhere((d) => d.startsWith(month));
+    final children = <Widget>[
+      Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+            color: Colors.red.shade700,
+            borderRadius: BorderRadius.circular(16)),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('মোট খরচ\nএ মাসে ${money(mTotal)}',
+                style: const TextStyle(color: Colors.white, height: 1.4)),
+            Text(money(total),
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold)),
+          ],
+        ),
+      ),
+    ];
+    String? last;
+    for (final e in list) {
+      if (e.date != last) {
+        last = e.date;
+        final dayTotal = _sum(list.where((x) => x.date == e.date));
+        children.add(Padding(
+          padding: const EdgeInsets.fromLTRB(4, 14, 4, 6),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(dayLabel(e.date),
+                  style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Colors.grey.shade700)),
+              Text(money(dayTotal),
+                  style: TextStyle(color: Colors.grey.shade700)),
+            ],
+          ),
+        ));
+      }
+      children.add(_expenseCard(e));
+    }
+    return ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 100), children: children);
+  }
+
+  Widget _personTab(double total) {
+    final map = <String, List<Expense>>{};
+    for (final e in p.expenses) {
+      map.putIfAbsent(e.who, () => []).add(e);
+    }
+    final names = map.keys.toList()
+      ..sort((a, b) => _sum(map[b]!).compareTo(_sum(map[a]!)));
+    final c = Colors.red.shade700;
+    final children = <Widget>[
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+        child: Text('কে কত টাকা খরচ করেছেন (${names.length} জন)',
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+      ),
+    ];
+    for (final name in names) {
+      final l = map[name]!;
+      final t = _sum(l);
+      final items = [...l]..sort((a, b) => b.date.compareTo(a.date));
+      final pct = total > 0 ? t / total : 0.0;
+      children.add(Card(
+        margin: const EdgeInsets.only(bottom: 8),
+        clipBehavior: Clip.antiAlias,
+        child: ExpansionTile(
+          shape: const Border(),
+          collapsedShape: const Border(),
+          tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          leading: CircleAvatar(
+              backgroundColor: Colors.red.shade50,
+              child: Icon(Icons.person, color: c)),
+          title: Text(name,
+              style:
+                  const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${l.length} বার • ${(pct * 100).toStringAsFixed(0)}%',
+                    style:
+                        TextStyle(color: Colors.grey.shade600, fontSize: 12)),
+                const SizedBox(height: 6),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                      value: pct,
+                      minHeight: 6,
+                      color: c,
+                      backgroundColor: Colors.red.shade50),
+                ),
+              ],
+            ),
+          ),
+          trailing: Text(money(t),
+              style: TextStyle(
+                  fontWeight: FontWeight.bold, fontSize: 15, color: c)),
+          children: [
+            for (final e in items)
+              ListTile(
+                dense: true,
+                title: Text(e.reason),
+                subtitle: Text(dayLabel(e.date)),
+                trailing: Text(money(e.amount),
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+              ),
+          ],
+        ),
+      ));
+    }
+    return ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 100), children: children);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final list = [...p.expenses]..sort((a, b) {
+        final c = b.date.compareTo(a.date);
+        return c != 0 ? c : b.id.compareTo(a.id);
+      });
+    final titleW = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('খরচের হিসাব', style: TextStyle(fontSize: 18)),
+        Text(p.name,
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+      ],
+    );
+    if (list.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(title: titleW),
+        body: EmptyState(
+          icon: Icons.receipt_long_rounded,
+          title: 'এখনো কোনো খরচ লেখা হয়নি',
+          subtitle:
+              'কী কারণে, কত টাকা, কবে এবং কে খরচ করেছেন তা লিখে রাখুন। পরে কার কত খরচ হয়েছে তাও দেখতে পাবেন।',
+          buttonLabel: 'প্রথম খরচ যোগ করুন',
+          onTap: () => openForm(),
+        ),
+      );
+    }
+    final total = _sum(list);
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: titleW,
+          bottom: const TabBar(tabs: [
+            Tab(text: 'খরচের তালিকা'),
+            Tab(text: 'কার কত খরচ'),
+          ]),
+        ),
+        body: TabBarView(children: [
+          _listTab(list, total),
+          _personTab(total),
+        ]),
+        floatingActionButton: FloatingActionButton.extended(
+            onPressed: () => openForm(),
+            icon: const Icon(Icons.add),
+            label: const Text('নতুন খরচ')),
       ),
     );
   }
